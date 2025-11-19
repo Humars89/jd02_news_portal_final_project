@@ -1,0 +1,85 @@
+package com.edu.news_portal.web.concrete.impl;
+
+import java.io.IOException;
+import java.time.LocalDate;
+
+import com.edu.news_portal.beans.User;
+import com.edu.news_portal.dao.util.NewsReferenceData;
+import com.edu.news_portal.beans.News;
+import com.edu.news_portal.beans.NewsBuilder;
+import com.edu.news_portal.service.NewsService;
+import com.edu.news_portal.service.ServiceException;
+import com.edu.news_portal.service.ServiceProvider;
+import com.edu.news_portal.util.NewsValidator;
+import com.edu.news_portal.web.concrete.Command;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+
+public class DoAddNews implements Command {
+	
+	 private final NewsService newsService = ServiceProvider.getInstance().getNewsService();
+
+	@Override
+	public void execute(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+		
+		HttpSession session = request.getSession(false);
+		if (session == null) {
+			response.sendRedirect("NewsPortalController?command=page_auth&message=need_auth");
+			return;
+		}
+		
+		User user = (User) session.getAttribute("auth");
+		if (user == null) {
+			response.sendRedirect("NewsPortalController?command=page_auth&message=need_auth");
+			return;
+		}
+				
+		String title = request.getParameter("title");
+		String brief = request.getParameter("brief");
+		String content = request.getParameter("content");
+		
+		// Проверяем, что обязательные поля не пустые
+		if (title == null || title.trim().isEmpty() || 
+		    brief == null || brief.trim().isEmpty() || 
+		    content == null || content.trim().isEmpty()) {
+			response.sendRedirect("NewsPortalController?command=page_add_news&error=true");
+			return;
+		}
+		
+		News news = new NewsBuilder()
+                .setTitle(title.trim())
+                .setBrief(brief.trim())
+                .setContent(content.trim())
+                .setContentPath(null) // больше не используется
+                .setPublishDate(LocalDate.now().toString())
+                .setStatusId("publish".equalsIgnoreCase(request.getParameter("action")) 
+                		? NewsReferenceData.STATUS_PUBLISHED_ID 
+                		: NewsReferenceData.STATUS_DRAFT_ID)
+                .build();
+		
+		// Устанавливаем userId текущего пользователя
+		news.setUserId(user.getId());
+
+        try {
+            if (!NewsValidator.isValid(news)) {
+                System.err.println("[DoAddNews] Валидация не пройдена. Title: " + news.getTitle() + 
+                    ", Brief: " + news.getBrief() + ", Content: " + 
+                    (news.getContent() != null ? news.getContent().substring(0, Math.min(50, news.getContent().length())) : "null"));
+                response.sendRedirect("NewsPortalController?command=page_add_news&error=true");
+                return;
+            }
+
+            newsService.addNews(news);
+            response.sendRedirect("NewsPortalController?command=page_news_list&added=true");
+
+        } catch (ServiceException e) {
+            System.err.println("[DoAddNews] Ошибка при добавлении новости: " + e.getMessage());
+            e.printStackTrace();
+            response.sendRedirect("NewsPortalController?command=page_add_news&error=true");
+        }
+    }
+	
+}
+
